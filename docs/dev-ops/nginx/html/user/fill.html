@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>填写表单 - X-Form</title>
+  <link rel="stylesheet" href="/assets/css/app.css">
+</head>
+<body>
+<div class="user-shell">
+  <div class="user-card" id="card">
+    <div class="uc-head">
+      <div class="uc-title" id="formTitle">加载中…</div>
+      <div class="uc-desc" id="formDesc"></div>
+    </div>
+    <div class="uc-body" id="formBody">
+      <div class="loading"><span class="spinner"></span>正在加载表单…</div>
+    </div>
+  </div>
+  <div class="user-brand">由 <b>X-Form</b> 提供技术支持</div>
+</div>
+
+<script src="/assets/js/api.js"></script>
+<script src="/assets/js/xform-api.js"></script>
+<script>
+  const formId = getQuery('formId');
+  if (!formId) { showError('表单链接无效', '缺少表单 ID，请检查链接是否完整'); }
+
+  let formInfo = null;
+
+  async function loadForm() {
+    try {
+      const r = await XFormAPI.user.formInfo(formId);
+      if (!API.ok(r)) { showError('无法访问表单', r.info || '表单不可用'); return; }
+      formInfo = r.data;
+      document.getElementById('formTitle').textContent = formInfo.title || '未命名表单';
+      document.getElementById('formDesc').textContent = formInfo.description || '';
+      renderForm();
+    } catch (e) {
+      showError('加载失败', e.message || '请稍后重试');
+    }
+  }
+
+  function renderForm() {
+    const body = document.getElementById('formBody');
+    const fields = formInfo.fields || [];
+    let html = '';
+    // 提交人姓名
+    html += '<div class="uc-field"><label>您的姓名 <span class="req">*</span></label>'
+          + '<input id="submitterName" class="input" placeholder="请输入您的姓名"></div>';
+    // 各字段
+    fields.forEach(f => {
+      const req = f.required ? '<span class="req">*</span>' : '';
+      const ph = escapeAttr(f.placeholder || '');
+      html += '<div class="uc-field"><label>' + escapeHtml(f.label) + req + '</label>';
+      const name = 'field_' + f.key;
+      if (f.type === 'textarea') {
+        html += '<textarea class="textarea" name="' + name + '" data-key="' + escapeAttr(f.key) + '" data-type="' + f.type + '" placeholder="' + ph + '"></textarea>';
+      } else if (f.type === 'radio') {
+        html += '<div style="display:flex;flex-direction:column;gap:8px">' + (f.options||[]).map((o,i) =>
+          '<label class="checkbox-wrap"><input type="radio" name="' + name + '" data-key="' + escapeAttr(f.key) + '" data-type="' + f.type + '" value="' + escapeAttr(o) + '"> ' + escapeHtml(o) + '</label>'
+        ).join('') + '</div>';
+      } else if (f.type === 'checkbox') {
+        html += '<div style="display:flex;flex-direction:column;gap:8px">' + (f.options||[]).map((o,i) =>
+          '<label class="checkbox-wrap"><input type="checkbox" name="' + name + '" data-key="' + escapeAttr(f.key) + '" data-type="' + f.type + '" value="' + escapeAttr(o) + '"> ' + escapeHtml(o) + '</label>'
+        ).join('') + '</div>';
+      } else if (f.type === 'select') {
+        html += '<select class="select" name="' + name + '" data-key="' + escapeAttr(f.key) + '" data-type="' + f.type + '">'
+              + '<option value="">请选择</option>'
+              + (f.options||[]).map(o => '<option value="' + escapeAttr(o) + '">' + escapeHtml(o) + '</option>').join('')
+              + '</select>';
+      } else if (f.type === 'date') {
+        html += '<input type="date" class="input" name="' + name + '" data-key="' + escapeAttr(f.key) + '" data-type="' + f.type + '" placeholder="' + ph + '">';
+      } else if (f.type === 'number') {
+        html += '<input type="number" class="input" name="' + name + '" data-key="' + escapeAttr(f.key) + '" data-type="' + f.type + '" placeholder="' + ph + '">';
+      } else {
+        html += '<input type="text" class="input" name="' + name + '" data-key="' + escapeAttr(f.key) + '" data-type="' + f.type + '" placeholder="' + ph + '">';
+      }
+      html += '</div>';
+    });
+    html += '<div class="uc-foot" style="padding:0"><button class="btn btn-primary" style="width:100%;justify-content:center;padding:13px;font-size:15px" id="submitBtn" onclick="submitForm()">提交表单</button></div>';
+    body.innerHTML = html;
+  }
+
+  function collectData() {
+    const data = {};
+    const fields = formInfo.fields || [];
+    for (const f of fields) {
+      const els = document.querySelectorAll('[data-key="' + cssEscape(f.key) + '"]');
+      let val;
+      if (f.type === 'checkbox') {
+        val = Array.from(els).filter(e => e.checked).map(e => e.value);
+      } else if (f.type === 'radio') {
+        const checked = Array.from(els).find(e => e.checked);
+        val = checked ? checked.value : '';
+      } else {
+        val = els[0] ? els[0].value : '';
+      }
+      if (f.required) {
+        if (val === '' || (Array.isArray(val) && val.length === 0)) {
+          return { error: '「' + f.label + '」为必填项' };
+        }
+      }
+      if (f.type === 'number' && val !== '') {
+        val = Number(val);
+        if (isNaN(val)) return { error: '「' + f.label + '」要求填写数字' };
+      }
+      data[f.key] = val;
+    }
+    return { data };
+  }
+
+  async function submitForm() {
+    const submitterName = document.getElementById('submitterName').value.trim();
+    if (!submitterName) { Toast.error('请输入您的姓名'); return; }
+    const result = collectData();
+    if (result.error) { Toast.error(result.error); return; }
+    const btn = document.getElementById('submitBtn');
+    btn.disabled = true; btn.textContent = '提交中…';
+    try {
+      const r = await XFormAPI.user.submit(formId, submitterName, result.data);
+      if (!API.ok(r)) { throw new Error(r.info || '提交失败'); }
+      Toast.success('提交成功');
+      setTimeout(() => location.href = '/user/success.html?formId=' + formId, 500);
+    } catch (e) {
+      Toast.error(e.message || '提交失败，请重试');
+      btn.disabled = false; btn.textContent = '提交表单';
+    }
+  }
+
+  function showError(title, desc) {
+    document.getElementById('formTitle').textContent = title;
+    document.getElementById('formDesc').textContent = '';
+    document.getElementById('formBody').innerHTML = '<div class="empty" style="padding:40px 20px"><div class="icon">⚠</div><div class="title">' + escapeHtml(title) + '</div><div class="desc">' + escapeHtml(desc) + '</div></div>';
+  }
+
+  function escapeAttr(s) { return String(s == null ? '' : s).replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+  function cssEscape(s) { return String(s).replace(/["\\]/g, '\\$&'); }
+
+  if (formId) loadForm();
+</script>
+</body>
+</html>

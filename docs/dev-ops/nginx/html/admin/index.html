@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>表单列表 - X-Form 管理后台</title>
+  <link rel="stylesheet" href="/assets/css/app.css">
+</head>
+<body>
+<div class="layout">
+  <!-- 侧边栏 -->
+  <aside class="sidebar">
+    <div class="sidebar-brand"><div class="logo">X</div><span>X-Form</span></div>
+    <nav class="sidebar-nav">
+      <div class="nav-label">运营管理</div>
+      <a href="/admin/index.html" class="active"><span class="icon">📋</span>表单列表</a>
+      <a href="/admin/create.html"><span class="icon">➕</span>新建表单</a>
+    </nav>
+    <div class="sidebar-footer">© 2026 X-Form · v1.0</div>
+  </aside>
+
+  <!-- 主区域 -->
+  <div class="main">
+    <header class="topbar">
+      <div>
+        <h1>表单列表</h1>
+        <div class="crumb">管理所有运营表单与填写数据</div>
+      </div>
+      <div class="actions">
+        <button class="btn btn-outline btn-sm" onclick="loadList()">↻ 刷新</button>
+        <a class="btn btn-primary btn-sm" href="/admin/create.html">➕ 新建表单</a>
+        <button class="btn btn-ghost btn-sm" onclick="logout()">退出</button>
+      </div>
+    </header>
+
+    <div class="content">
+      <div class="card">
+        <div class="card-header">
+          <h2>全部表单</h2>
+          <div class="flex gap-2 items-center">
+            <select id="statusFilter" class="select" style="width:130px" onchange="onFilter()">
+              <option value="">全部状态</option>
+              <option value="0">草稿</option>
+              <option value="1">已发布</option>
+              <option value="2">已关闭</option>
+            </select>
+            <input id="keyword" class="input" style="width:200px" placeholder="搜索表单标题" oninput="onSearch()">
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table class="table" id="formTable">
+            <thead>
+              <tr>
+                <th>表单标题</th>
+                <th>表单 ID</th>
+                <th>状态</th>
+                <th>字段数</th>
+                <th>提交数</th>
+                <th>创建时间</th>
+                <th style="text-align:right">操作</th>
+              </tr>
+            </thead>
+            <tbody id="tbody">
+              <tr><td colspan="7"><div class="loading"><span class="spinner"></span>加载中…</div></td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="pagination" id="pager" style="display:none">
+          <div class="info" id="pageInfo"></div>
+          <div class="pages" id="pages"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script src="/assets/js/api.js"></script>
+<script src="/assets/js/xform-api.js"></script>
+<script>
+  if (!API.hasToken()) { API.redirectLogin(); }
+  let curPage = 1;
+  const PAGE_SIZE = 10;
+  let allItems = [];
+  let filterStatus = '';
+  let keyword = '';
+
+  async function loadList() {
+    const tbody = document.getElementById('tbody');
+    tbody.innerHTML = '<tr><td colspan="7"><div class="loading"><span class="spinner"></span>加载中…</div></td></tr>';
+    try {
+      const r = await XFormAPI.admin.form.list(curPage, PAGE_SIZE);
+      if (!API.ok(r)) { Toast.error(r.info || '查询失败'); tbody.innerHTML = emptyRow(r.info); return; }
+      allItems = r.data.list || [];
+      renderTable();
+      renderPager(r.data);
+    } catch (e) {
+      Toast.error(e.message || '加载失败');
+      tbody.innerHTML = emptyRow(e.message);
+    }
+  }
+
+  function getFiltered() {
+    return allItems.filter(it => {
+      if (filterStatus !== '' && String(it.status) !== filterStatus) return false;
+      if (keyword && (it.title || '').toLowerCase().indexOf(keyword.toLowerCase()) < 0) return false;
+      return true;
+    });
+  }
+
+  function renderTable() {
+    const list = getFiltered();
+    const tbody = document.getElementById('tbody');
+    if (!list.length) { tbody.innerHTML = emptyRow(); return; }
+    tbody.innerHTML = list.map(it => {
+      const st = it.status;
+      const stDesc = it.statusDesc || ({0:'草稿',1:'已发布',2:'已关闭'}[st] || '草稿');
+      let actions = '';
+      // 分享链接（已发布）
+      if (st === 1) {
+        actions += '<button class="btn-link" onclick="showShare(\'' + it.formId + '\',\'' + escapeAttr(it.title) + '\')">🔗 分享</button>';
+      }
+      // 提交记录
+      actions += '<button class="btn-link" onclick="goSubmissions(\'' + it.formId + '\')">📄 提交(' + (it.submissionCount||0) + ')</button>';
+      // 编辑
+      actions += '<a class="btn-link" href="/admin/create.html?formId=' + it.formId + '">✎ 编辑</a>';
+      // 发布/关闭
+      if (st === 0) {
+        actions += '<button class="btn-link" onclick="publishForm(\'' + it.formId + '\')">▶ 发布</button>';
+      } else if (st === 1) {
+        actions += '<button class="btn-link danger" onclick="closeForm(\'' + it.formId + '\')">■ 关闭</button>';
+      }
+      return '<tr>'
+        + '<td class="cell-title">' + escapeHtml(it.title) + '</td>'
+        + '<td class="cell-id">' + escapeHtml(it.formId) + '</td>'
+        + '<td><span class="badge ' + statusBadgeClass(st) + '">' + stDesc + '</span></td>'
+        + '<td>' + (it.fieldCount || 0) + '</td>'
+        + '<td>' + (it.submissionCount || 0) + '</td>'
+        + '<td class="text-muted">' + escapeHtml(it.createTime || '') + '</td>'
+        + '<td style="text-align:right"><div class="row-actions" style="justify-content:flex-end">' + actions + '</div></td>'
+        + '</tr>';
+    }).join('');
+  }
+
+  function renderPager(data) {
+    const pager = document.getElementById('pager');
+    const total = data.total || 0;
+    if (total === 0) { pager.style.display = 'none'; return; }
+    pager.style.display = 'flex';
+    const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+    document.getElementById('pageInfo').textContent = '共 ' + total + ' 条 · 第 ' + curPage + ' / ' + totalPages + ' 页';
+    let html = '';
+    html += '<button class="page-btn" ' + (curPage<=1?'disabled':'') + ' onclick="goPage(' + (curPage-1) + ')">‹</button>';
+    for (let i = 1; i <= totalPages; i++) {
+      if (i === 1 || i === totalPages || Math.abs(i - curPage) <= 2) {
+        html += '<button class="page-btn ' + (i===curPage?'active':'') + '" onclick="goPage(' + i + ')">' + i + '</button>';
+      } else if (Math.abs(i - curPage) === 3) {
+        html += '<button class="page-btn" disabled>…</button>';
+      }
+    }
+    html += '<button class="page-btn" ' + (curPage>=totalPages?'disabled':'') + ' onclick="goPage(' + (curPage+1) + ')">›</button>';
+    document.getElementById('pages').innerHTML = html;
+  }
+
+  function goPage(p) { curPage = p; loadList(); }
+  function onFilter() { filterStatus = document.getElementById('statusFilter').value; renderTable(); }
+  function onSearch() { keyword = document.getElementById('keyword').value.trim(); renderTable(); }
+
+  function showShare(formId, title) {
+    const url = location.origin + '/user/fill.html?formId=' + formId;
+    Modal.open({
+      title: '分享表单 · ' + title,
+      body: '<p style="font-size:13px;color:var(--text-secondary);margin-bottom:12px">将下方链接发给用户，用户打开即可填写表单：</p>'
+          + '<div class="copy-box"><code id="shareUrl">' + escapeHtml(url) + '</code><button class="btn btn-primary btn-sm" id="copyBtn">复制</button></div>',
+      footer: '<button class="btn btn-outline modal-close-btn">关闭</button>',
+      onReady: (modal, close) => {
+        modal.querySelector('.modal-close-btn').onclick = close;
+        modal.querySelector('#copyBtn').onclick = async () => {
+          const ok = await copyText(url);
+          if (ok) Toast.success('链接已复制到剪贴板'); else Toast.error('复制失败，请手动选择');
+        };
+      }
+    });
+  }
+
+  function goSubmissions(formId) {
+    location.href = '/admin/submissions.html?formId=' + formId;
+  }
+
+  function publishForm(formId) {
+    Modal.confirm({
+      title: '发布表单',
+      message: '发布后用户即可通过分享链接填写表单，确认发布？',
+      okText: '确认发布',
+      onOk: async () => {
+        const r = await XFormAPI.admin.form.publish(formId);
+        if (!API.ok(r)) throw new Error(r.info || '发布失败');
+        Toast.success('表单已发布');
+        loadList();
+      }
+    });
+  }
+
+  function closeForm(formId) {
+    Modal.confirm({
+      title: '关闭表单',
+      message: '关闭后用户将无法继续填写该表单，确认关闭？',
+      okText: '确认关闭',
+      onOk: async () => {
+        const r = await XFormAPI.admin.form.close(formId);
+        if (!API.ok(r)) throw new Error(r.info || '关闭失败');
+        Toast.success('表单已关闭');
+        loadList();
+      }
+    });
+  }
+
+  function logout() {
+    Modal.confirm({
+      title: '退出登录',
+      message: '确认退出管理后台？',
+      okText: '退出',
+      onOk: async () => {
+        API.clearToken();
+        location.href = '/admin/login.html';
+      }
+    });
+  }
+
+  function emptyRow(msg) {
+    return '<tr><td colspan="7"><div class="empty"><div class="icon">📋</div><div class="title">暂无表单</div><div class="desc">' + escapeHtml(msg || '点击右上角「新建表单」开始创建') + '</div></div></td></tr>';
+  }
+
+  function escapeAttr(s) { return String(s||'').replace(/'/g, "\\'"); }
+
+  loadList();
+</script>
+</body>
+</html>

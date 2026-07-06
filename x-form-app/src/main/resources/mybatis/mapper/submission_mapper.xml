@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="cn.cqy.x.infrastructure.dao.ISubmissionDao">
+
+    <resultMap id="SubMap" type="cn.cqy.x.infrastructure.dao.po.SubmissionPO">
+        <id column="id" property="id"/>
+        <result column="submission_id" property="submissionId"/>
+        <result column="form_id" property="formId"/>
+        <result column="submitter_name" property="submitterName"/>
+        <result column="data_json" property="dataJson"/>
+        <result column="create_time" property="createTime"/>
+    </resultMap>
+
+    <insert id="insert" parameterType="cn.cqy.x.infrastructure.dao.po.SubmissionPO">
+        INSERT INTO form_submission (submission_id, form_id, submitter_name, data_json, create_time)
+        VALUES (#{submissionId}, #{formId}, #{submitterName}, #{dataJson}, #{createTime})
+    </insert>
+
+    <select id="selectBySubmissionId" resultMap="SubMap">
+        SELECT id, submission_id, form_id, submitter_name, data_json, create_time
+        FROM form_submission
+        WHERE submission_id = #{submissionId}
+    </select>
+
+    <select id="selectListByFormId" resultMap="SubMap">
+        SELECT id, submission_id, form_id, submitter_name, data_json, create_time
+        FROM form_submission
+        WHERE form_id = #{formId}
+        ORDER BY id DESC
+        LIMIT #{offset}, #{size}
+    </select>
+
+    <select id="countByFormId" resultType="long">
+        SELECT COUNT(*) FROM form_submission WHERE form_id = #{formId}
+    </select>
+
+</mapper>

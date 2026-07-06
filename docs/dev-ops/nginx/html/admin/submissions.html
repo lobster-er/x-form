@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>提交记录 - X-Form 管理后台</title>
+  <link rel="stylesheet" href="/assets/css/app.css">
+</head>
+<body>
+<div class="layout">
+  <aside class="sidebar">
+    <div class="sidebar-brand"><div class="logo">X</div><span>X-Form</span></div>
+    <nav class="sidebar-nav">
+      <div class="nav-label">运营管理</div>
+      <a href="/admin/index.html" class="active"><span class="icon">📋</span>表单列表</a>
+      <a href="/admin/create.html"><span class="icon">➕</span>新建表单</a>
+    </nav>
+    <div class="sidebar-footer">© 2026 X-Form · v1.0</div>
+  </aside>
+
+  <div class="main">
+    <header class="topbar">
+      <div>
+        <h1>提交记录</h1>
+        <div class="crumb" id="crumb">加载中…</div>
+      </div>
+      <div class="actions">
+        <a class="btn btn-outline btn-sm" href="/admin/index.html">← 返回列表</a>
+        <button class="btn btn-outline btn-sm" onclick="loadData()">↻ 刷新</button>
+      </div>
+    </header>
+
+    <div class="content">
+      <div class="card">
+        <div class="card-header">
+          <h2>填写记录</h2>
+          <button class="btn btn-outline btn-sm" onclick="exportCsv()">⬇ 导出 CSV</button>
+        </div>
+        <div class="table-wrap">
+          <table class="table" id="subTable">
+            <thead>
+              <tr id="tableHead">
+                <th>提交人</th>
+                <th>提交时间</th>
+                <th style="text-align:right">操作</th>
+              </tr>
+            </thead>
+            <tbody id="tbody">
+              <tr><td colspan="3"><div class="loading"><span class="spinner"></span>加载中…</div></td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="pagination" id="pager" style="display:none">
+          <div class="info" id="pageInfo"></div>
+          <div class="pages" id="pages"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script src="/assets/js/api.js"></script>
+<script src="/assets/js/xform-api.js"></script>
+<script>
+  if (!API.hasToken()) { API.redirectLogin(); }
+
+  const formId = getQuery('formId');
+  if (!formId) { Toast.error('缺少表单 ID'); setTimeout(()=>location.href='/admin/index.html', 1500); }
+
+  let curPage = 1;
+  const PAGE_SIZE = 10;
+  let formInfo = null;     // 表单字段定义，用于渲染表头与详情
+  let submissions = [];
+
+  async function loadFormInfo() {
+    try {
+      const r = await XFormAPI.admin.form.detail(formId);
+      if (API.ok(r)) {
+        formInfo = r.data;
+        document.getElementById('crumb').textContent = formInfo.title + ' · 字段数 ' + (formInfo.fields||[]).length;
+        renderHead();
+      }
+    } catch (e) { /* 忽略，仍展示基础列 */ }
+  }
+
+  function renderHead() {
+    const flds = (formInfo && formInfo.fields) || [];
+    const head = document.getElementById('tableHead');
+    let html = '<th>提交人</th>';
+    html += flds.slice(0, 3).map(f => '<th>' + escapeHtml(f.label) + '</th>').join('');
+    html += '<th>提交时间</th><th style="text-align:right">操作</th>';
+    head.innerHTML = html;
+  }
+
+  function colCount() {
+    const flds = (formInfo && formInfo.fields) || [];
+    return 1 + Math.min(3, flds.length) + 2; // 提交人 + 前3字段 + 提交时间 + 操作
+  }
+
+  async function loadData() {
+    const tbody = document.getElementById('tbody');
+    tbody.innerHTML = '<tr><td colspan="' + colCount() + '"><div class="loading"><span class="spinner"></span>加载中…</div></td></tr>';
+    try {
+      const r = await XFormAPI.admin.submission.list(formId, curPage, PAGE_SIZE);
+      if (!API.ok(r)) { Toast.error(r.info || '查询失败'); tbody.innerHTML = emptyRow(r.info); return; }
+      submissions = r.data.list || [];
+      renderTable();
+      renderPager(r.data);
+    } catch (e) {
+      Toast.error(e.message || '加载失败');
+      tbody.innerHTML = emptyRow(e.message);
+    }
+  }
+
+  function renderTable() {
+    const flds = (formInfo && formInfo.fields) || [];
+    const tbody = document.getElementById('tbody');
+    if (!submissions.length) { tbody.innerHTML = emptyRow(); return; }
+    tbody.innerHTML = submissions.map(s => {
+      let html = '<tr><td class="cell-title">' + escapeHtml(s.submitterName || '匿名用户') + '</td>';
+      // 前 3 个字段预览
+      html += flds.slice(0, 3).map(f => {
+        const v = s.data ? s.data[f.key] : null;
+        return '<td>' + renderFieldValue(v) + '</td>';
+      }).join('');
+      html += '<td class="text-muted">' + escapeHtml(s.createTime || '') + '</td>';
+      html += '<td style="text-align:right"><button class="btn-link" onclick="showDetail(\'' + s.submissionId + '\')">查看详情</button></td>';
+      html += '</tr>';
+      return html;
+    }).join('');
+  }
+
+  function showDetail(submissionId) {
+    const s = submissions.find(x => x.submissionId === submissionId);
+    if (!s) return;
+    const flds = (formInfo && formInfo.fields) || [];
+    let body = '<div class="kv-list">';
+    body += '<div class="kv-item"><div class="k">提交人</div><div class="v">' + escapeHtml(s.submitterName || '匿名用户') + '</div></div>';
+    if (flds.length) {
+      flds.forEach(f => {
+        const v = s.data ? s.data[f.key] : null;
+        body += '<div class="kv-item"><div class="k">' + escapeHtml(f.label) + '</div><div class="v">' + renderFieldValue(v) + '</div></div>';
+      });
+    } else {
+      // 无字段定义时直接展示 data
+      if (s.data) {
+        Object.keys(s.data).forEach(k => {
+          body += '<div class="kv-item"><div class="k">' + escapeHtml(k) + '</div><div class="v">' + renderFieldValue(s.data[k]) + '</div></div>';
+        });
+      }
+    }
+    body += '<div class="kv-item"><div class="k">提交时间</div><div class="v">' + escapeHtml(s.createTime || '') + '</div></div>';
+    body += '<div class="kv-item"><div class="k">提交 ID</div><div class="v" style="font-family:monospace;font-size:12px">' + escapeHtml(s.submissionId || '') + '</div></div>';
+    body += '</div>';
+    Modal.open({
+      title: '提交详情',
+      body: body,
+      footer: '<button class="btn btn-outline modal-close-btn">关闭</button>',
+      onReady: (modal, close) => { modal.querySelector('.modal-close-btn').onclick = close; }
+    });
+  }
+
+  function renderPager(data) {
+    const pager = document.getElementById('pager');
+    const total = data.total || 0;
+    if (total === 0) { pager.style.display = 'none'; return; }
+    pager.style.display = 'flex';
+    const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+    document.getElementById('pageInfo').textContent = '共 ' + total + ' 条 · 第 ' + curPage + ' / ' + totalPages + ' 页';
+    let html = '';
+    html += '<button class="page-btn" ' + (curPage<=1?'disabled':'') + ' onclick="goPage(' + (curPage-1) + ')">‹</button>';
+    for (let i = 1; i <= totalPages; i++) {
+      if (i === 1 || i === totalPages || Math.abs(i - curPage) <= 2) {
+        html += '<button class="page-btn ' + (i===curPage?'active':'') + '" onclick="goPage(' + i + ')">' + i + '</button>';
+      } else if (Math.abs(i - curPage) === 3) {
+        html += '<button class="page-btn" disabled>…</button>';
+      }
+    }
+    html += '<button class="page-btn" ' + (curPage>=totalPages?'disabled':'') + ' onclick="goPage(' + (curPage+1) + ')">›</button>';
+    document.getElementById('pages').innerHTML = html;
+  }
+
+  function goPage(p) { curPage = p; loadData(); }
+
+  function exportCsv() {
+    if (!submissions.length) { Toast.info('当前无数据可导出，请先加载或翻页'); return; }
+    const flds = (formInfo && formInfo.fields) || [];
+    let header = ['提交人'];
+    flds.forEach(f => header.push(f.label));
+    header.push('提交时间');
+    let rows = [header.map(h => '"' + String(h).replace(/"/g, '""') + '"').join(',')];
+    submissions.forEach(s => {
+      let row = [s.submitterName || ''];
+      flds.forEach(f => {
+        let v = s.data ? s.data[f.key] : '';
+        if (Array.isArray(v)) v = v.join(';');
+        row.push(v == null ? '' : String(v));
+      });
+      row.push(s.createTime || '');
+      rows.push(row.map(c => '"' + String(c).replace(/"/g, '""') + '"').join(','));
+    });
+    const csv = '\ufeff' + rows.join('\r\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'submissions_' + formId + '_p' + curPage + '.csv';
+    a.click();
+    URL.revokeObjectURL(url);
+    Toast.success('已导出当前页数据');
+  }
+
+  function emptyRow(msg) {
+    return '<tr><td colspan="' + colCount() + '"><div class="empty"><div class="icon">📄</div><div class="title">暂无提交记录</div><div class="desc">' + escapeHtml(msg || '用户填写后将在此展示') + '</div></div></td></tr>';
+  }
+
+  (async () => { await loadFormInfo(); await loadData(); })();
+</script>
+</body>
+</html>

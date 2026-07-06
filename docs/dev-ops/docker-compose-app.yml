@@ -1,10 +1,11 @@
-# /usr/local/bin/docker-compose -f /docs/dev-ops/environment/environment-docker-compose-2.4.yml up -d
-version: '3.8'
-# docker-compose -f docker-compose-app.yml up -d
-# 你需要修改system为你自身系统的仓库名
+# X-Form 应用部署编排（后端 + Nginx 前端）
+# 部署目录：服务器 /docs/dev-ops
+# 启动：docker compose -f docker-compose-app.yml up -d
+# 说明：使用 compose 默认网络，同编排内服务可按服务名互访（nginx -> http://x-form:8091）
 services:
+  # 后端 Spring Boot 服务
   x-form:
-    image: system/x-form:1.0
+    image: system/x-form-app:1.0
     container_name: x-form
     restart: on-failure
     ports:
@@ -12,6 +13,10 @@ services:
     environment:
       - TZ=PRC
       - SERVER_PORT=8091
+      - SPRING_PROFILES_ACTIVE=prod
+    # 容器内通过 host.docker.internal 回连宿主机暴露的 MySQL/Redis 端口
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     volumes:
       - ./log:/data/log
     logging:
@@ -19,9 +24,23 @@ services:
       options:
         max-size: "10m"
         max-file: "3"
-    networks:
-      - my-network
 
-networks:
-  my-network:
-    driver: bridge
+  # Nginx 前端（静态页面 + API 反向代理）
+  nginx:
+    image: nginx:1.25-alpine
+    container_name: x-form-nginx
+    restart: on-failure
+    ports:
+      - "8088:80"
+    environment:
+      - TZ=PRC
+    volumes:
+      - ./nginx/html:/usr/share/nginx/html:ro
+      - ./nginx/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      - x-form
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"

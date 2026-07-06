@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="cn.cqy.x.infrastructure.dao.IFormDao">
+
+    <resultMap id="FormMap" type="cn.cqy.x.infrastructure.dao.po.FormPO">
+        <id column="id" property="id"/>
+        <result column="form_id" property="formId"/>
+        <result column="title" property="title"/>
+        <result column="description" property="description"/>
+        <result column="fields_json" property="fieldsJson"/>
+        <result column="status" property="status"/>
+        <result column="create_time" property="createTime"/>
+        <result column="update_time" property="updateTime"/>
+    </resultMap>
+
+    <insert id="insert" parameterType="cn.cqy.x.infrastructure.dao.po.FormPO">
+        INSERT INTO form (form_id, title, description, fields_json, status, create_time, update_time)
+        VALUES (#{formId}, #{title}, #{description}, #{fieldsJson}, #{status}, #{createTime}, #{updateTime})
+    </insert>
+
+    <update id="updateByFormId" parameterType="cn.cqy.x.infrastructure.dao.po.FormPO">
+        UPDATE form
+        SET title        = #{title},
+            description  = #{description},
+            fields_json  = #{fieldsJson},
+            status       = #{status},
+            update_time  = #{updateTime}
+        WHERE form_id = #{formId}
+    </update>
+
+    <select id="selectByFormId" resultMap="FormMap">
+        SELECT id, form_id, title, description, fields_json, status, create_time, update_time
+        FROM form
+        WHERE form_id = #{formId}
+    </select>
+
+    <select id="selectList" resultMap="FormMap">
+        SELECT id, form_id, title, description, fields_json, status, create_time, update_time
+        FROM form
+        ORDER BY id DESC
+        LIMIT #{offset}, #{size}
+    </select>
+
+    <select id="countAll" resultType="long">
+        SELECT COUNT(*) FROM form
+    </select>
+
+    <update id="updateStatus">
+        UPDATE form SET status = #{status}, update_time = #{updateTime} WHERE form_id = #{formId}
+    </update>
+
+</mapper>

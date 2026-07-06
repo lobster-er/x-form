@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>管理后台登录 - X-Form</title>
+  <link rel="stylesheet" href="/assets/css/app.css">
+  <style>
+    body { background: linear-gradient(160deg, #0f172a 0%, #1e293b 50%, #312e81 100%); min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 20px; }
+    .login-card { width: 100%; max-width: 400px; background: #fff; border-radius: 16px; box-shadow: 0 24px 60px rgba(0,0,0,.35); overflow: hidden; }
+    .login-head { padding: 36px 36px 8px; text-align: center; }
+    .login-logo { width: 56px; height: 56px; border-radius: 14px; background: linear-gradient(135deg, #6366f1, #4f46e5); margin: 0 auto 18px; display: flex; align-items: center; justify-content: center; font-size: 26px; font-weight: 800; color: #fff; box-shadow: 0 8px 20px rgba(79,70,229,.4); }
+    .login-head h1 { font-size: 22px; font-weight: 700; }
+    .login-head p { color: var(--text-secondary); font-size: 13px; margin-top: 6px; }
+    .login-body { padding: 24px 36px 36px; }
+    .login-foot { text-align: center; padding: 0 36px 30px; font-size: 12px; color: var(--text-muted); }
+    .login-foot a { color: var(--primary); }
+  </style>
+</head>
+<body>
+  <div class="login-card">
+    <div class="login-head">
+      <div class="login-logo">X</div>
+      <h1>X-Form 管理后台</h1>
+      <p>请输入访问令牌以继续</p>
+    </div>
+    <div class="login-body">
+      <form id="loginForm" onsubmit="return doLogin(event)">
+        <div class="form-group">
+          <label>访问令牌</label>
+          <input type="password" id="token" class="input" placeholder="请输入管理端访问令牌" autocomplete="off" required>
+          <div class="hint">令牌由系统管理员分配，用于运营端鉴权。</div>
+        </div>
+        <button type="submit" class="btn btn-primary" style="width:100%;justify-content:center;padding:11px;" id="loginBtn">进入后台</button>
+      </form>
+    </div>
+    <div class="login-foot">
+      用户端填表？<a href="/">访问表单首页</a>
+    </div>
+  </div>
+  <script src="/assets/js/api.js"></script>
+  <script src="/assets/js/xform-api.js"></script>
+  <script>
+    // 已登录直接跳转
+    if (API.hasToken()) {
+      location.href = '/admin/index.html';
+    }
+
+    async function doLogin(e) {
+      e.preventDefault();
+      const token = document.getElementById('token').value.trim();
+      if (!token) { Toast.error('请输入访问令牌'); return false; }
+      const btn = document.getElementById('loginBtn');
+      btn.disabled = true; btn.textContent = '验证中…';
+      try {
+        // 用 list 接口验证令牌是否有效（令牌无效会返回 0007）
+        const ok = await XFormAPI.admin.verifyToken(token);
+        if (!ok) {
+          Toast.error('访问令牌无效');
+          btn.disabled = false; btn.textContent = '进入后台';
+          return false;
+        }
+        API.setToken(token);
+        Toast.success('登录成功');
+        setTimeout(() => location.href = '/admin/index.html', 400);
+      } catch (err) {
+        Toast.error(err.message || '验证失败');
+        btn.disabled = false; btn.textContent = '进入后台';
+      }
+      return false;
+    }
+  </script>
+</body>
+</html>

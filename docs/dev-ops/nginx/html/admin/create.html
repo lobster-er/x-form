@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>新建表单 - X-Form 管理后台</title>
+  <link rel="stylesheet" href="/assets/css/app.css">
+</head>
+<body>
+<div class="layout">
+  <aside class="sidebar">
+    <div class="sidebar-brand"><div class="logo">X</div><span>X-Form</span></div>
+    <nav class="sidebar-nav">
+      <div class="nav-label">运营管理</div>
+      <a href="/admin/index.html"><span class="icon">📋</span>表单列表</a>
+      <a href="/admin/create.html" class="active"><span class="icon">➕</span>新建表单</a>
+    </nav>
+    <div class="sidebar-footer">© 2026 X-Form · v1.0</div>
+  </aside>
+
+  <div class="main">
+    <header class="topbar">
+      <div>
+        <h1 id="pageTitle">新建表单</h1>
+        <div class="crumb" id="pageCrumb">设计表单标题与字段</div>
+      </div>
+      <div class="actions">
+        <a class="btn btn-outline btn-sm" href="/admin/index.html">返回列表</a>
+        <button class="btn btn-primary btn-sm" id="saveBtn" onclick="saveForm()">💾 保存表单</button>
+      </div>
+    </header>
+
+    <div class="content">
+      <!-- 基本信息 -->
+      <div class="card mb-4">
+        <div class="card-header"><h2>基本信息</h2></div>
+        <div class="card-body">
+          <div class="form-group">
+            <label>表单标题 <span style="color:var(--danger)">*</span></label>
+            <input id="title" class="input input-lg" placeholder="请输入表单标题，例如：用户满意度调查">
+          </div>
+          <div class="form-group" style="margin-bottom:0">
+            <label>表单描述</label>
+            <textarea id="description" class="textarea" placeholder="向用户说明表单用途、填写须知等（可选）"></textarea>
+          </div>
+        </div>
+      </div>
+
+      <!-- 字段构建器 -->
+      <div class="card">
+        <div class="card-header">
+          <h2>表单字段</h2>
+          <button class="btn btn-outline btn-sm" onclick="addField()">➕ 添加字段</button>
+        </div>
+        <div class="card-body">
+          <div id="fieldList"></div>
+          <div id="emptyFields" class="empty" style="display:none">
+            <div class="icon">📝</div>
+            <div class="title">尚未添加任何字段</div>
+            <div class="desc">点击右上角「添加字段」开始设计表单内容</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script src="/assets/js/api.js"></script>
+<script src="/assets/js/xform-api.js"></script>
+<script>
+  if (!API.hasToken()) { API.redirectLogin(); }
+
+  const editFormId = getQuery('formId');
+  let fields = [];
+
+  function init() {
+    if (editFormId) {
+      document.getElementById('pageTitle').textContent = '编辑表单';
+      document.getElementById('pageCrumb').textContent = '表单 ID：' + editFormId;
+      loadForm();
+    } else {
+      addField();
+    }
+  }
+
+  async function loadForm() {
+    try {
+      const r = await XFormAPI.admin.form.detail(editFormId);
+      if (!API.ok(r)) { Toast.error(r.info || '加载失败'); return; }
+      const f = r.data;
+      document.getElementById('title').value = f.title || '';
+      document.getElementById('description').value = f.description || '';
+      fields = (f.fields || []).map(fld => ({
+        key: fld.key,
+        label: fld.label || '',
+        type: fld.type || 'text',
+        required: !!fld.required,
+        placeholder: fld.placeholder || '',
+        options: fld.options || []
+      }));
+      renderFields();
+    } catch (e) {
+      Toast.error(e.message || '加载表单失败');
+    }
+  }
+
+  function addField() {
+    fields.push({ key: '', label: '', type: 'text', required: false, placeholder: '', options: [] });
+    renderFields();
+  }
+
+  function removeField(idx) {
+    fields.splice(idx, 1);
+    renderFields();
+  }
+
+  function changeType(idx, type) {
+    fields[idx].type = type;
+    if (OPTION_TYPES.indexOf(type) < 0) fields[idx].options = [];
+    renderFields();
+  }
+
+  function syncField(idx, prop, val) {
+    fields[idx][prop] = val;
+  }
+
+  function renderFields() {
+    const wrap = document.getElementById('fieldList');
+    const empty = document.getElementById('emptyFields');
+    if (!fields.length) { wrap.innerHTML = ''; empty.style.display = 'block'; return; }
+    empty.style.display = 'none';
+
+    wrap.innerHTML = fields.map((f, idx) => {
+      const typeOpts = FIELD_TYPE_OPTIONS.map(o =>
+        '<option value="' + o.value + '"' + (o.value === f.type ? ' selected' : '') + '>' + o.label + '</option>'
+      ).join('');
+      let html = '<div class="field-item">';
+      html += '<div class="field-head"><span class="field-index">字段 #' + (idx + 1) + '</span>'
+            + '<button class="btn-link danger" onclick="removeField(' + idx + ')">✕ 删除</button></div>';
+      html += '<div class="field-body">';
+      html += '<div><label class="text-muted" style="font-size:12px;font-weight:600;margin-bottom:5px;display:block">字段标题</label>'
+            + '<input class="input" value="' + escapeAttr(f.label) + '" placeholder="如：您的姓名" oninput="syncField(' + idx + ',\'label\',this.value)"></div>';
+      html += '<div><label class="text-muted" style="font-size:12px;font-weight:600;margin-bottom:5px;display:block">字段类型</label>'
+            + '<select class="select" onchange="changeType(' + idx + ',this.value)">' + typeOpts + '</select></div>';
+      html += '<div><label class="text-muted" style="font-size:12px;font-weight:600;margin-bottom:5px;display:block">是否必填</label>'
+            + '<label class="checkbox-wrap" style="padding-top:9px"><input type="checkbox" ' + (f.required ? 'checked' : '') + ' onchange="syncField(' + idx + ',\'required\',this.checked)"> 必填项</label></div>';
+      html += '</div>';
+      // 占位提示
+      html += '<div class="field-options"><label class="text-muted" style="font-size:12px;font-weight:600;margin-bottom:5px;display:block">占位提示（可选）</label>'
+            + '<input class="input" value="' + escapeAttr(f.placeholder) + '" placeholder="如：请输入真实姓名" oninput="syncField(' + idx + ',\'placeholder\',this.value)"></div>';
+      // 选项配置
+      if (OPTION_TYPES.indexOf(f.type) >= 0) {
+        const optsStr = (f.options || []).join('，');
+        html += '<div class="field-options"><label class="text-muted" style="font-size:12px;font-weight:600;margin-bottom:5px;display:block">选项列表（用中文逗号「，」或英文逗号「,」分隔）</label>'
+              + '<input class="input" value="' + escapeAttr(optsStr) + '" placeholder="例如：选项一，选项二，选项三" oninput="updateOptions(' + idx + ',this.value)"></div>';
+      }
+      html += '</div>';
+      return html;
+    }).join('');
+  }
+
+  function updateOptions(idx, val) {
+    const arr = val.split(/[,，]/).map(s => s.trim()).filter(s => s !== '');
+    fields[idx].options = arr;
+  }
+
+  function validate() {
+    const title = document.getElementById('title').value.trim();
+    if (!title) { Toast.error('请输入表单标题'); return null; }
+    if (!fields.length) { Toast.error('请至少添加一个字段'); return null; }
+    for (let i = 0; i < fields.length; i++) {
+      const f = fields[i];
+      if (!f.label.trim()) { Toast.error('字段 #' + (i + 1) + ' 标题不能为空'); return null; }
+      if (OPTION_TYPES.indexOf(f.type) >= 0 && (!f.options || f.options.length < 1)) {
+        Toast.error('字段 #' + (i + 1) + ' 至少需要一个选项'); return null;
+      }
+    }
+    // 自动生成 key（field_1, field_2 ...）并去重
+    const payload = fields.map((f, i) => ({
+      key: f.key && f.key.trim() ? f.key.trim() : ('field_' + (i + 1)),
+      label: f.label.trim(),
+      type: f.type,
+      required: !!f.required,
+      placeholder: (f.placeholder || '').trim(),
+      options: OPTION_TYPES.indexOf(f.type) >= 0 ? f.options : null
+    }));
+    return {
+      title: title,
+      description: document.getElementById('description').value.trim(),
+      fields: payload
+    };
+  }
+
+  async function saveForm() {
+    const payload = validate();
+    if (!payload) return;
+    const btn = document.getElementById('saveBtn');
+    btn.disabled = true; btn.textContent = '保存中…';
+    try {
+      if (editFormId) {
+        const r = await XFormAPI.admin.form.update({ formId: editFormId, ...payload });
+        if (!API.ok(r)) throw new Error(r.info || '保存失败');
+        Toast.success('表单已更新');
+      } else {
+        const r = await XFormAPI.admin.form.create(payload);
+        if (!API.ok(r)) throw new Error(r.info || '创建失败');
+        Toast.success('表单已创建');
+      }
+      setTimeout(() => location.href = '/admin/index.html', 600);
+    } catch (e) {
+      Toast.error(e.message || '保存失败');
+      btn.disabled = false; btn.textContent = '💾 保存表单';
+    }
+  }
+
+  function escapeAttr(s) { return String(s == null ? '' : s).replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+
+  init();
+</script>
+</body>
+</html>
